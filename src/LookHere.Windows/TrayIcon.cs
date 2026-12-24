@@ -244,25 +244,23 @@ internal sealed unsafe class TrayIcon : NativeWindow
 		dst[len] = '\0';
 	}
 
-	/// <summary>Draw the tray icon: an arrow pointer in the given colour.</summary>
+	/// <summary>Draw the Look Here eyes with the user's pointer colour, grey when offline.</summary>
 	private static nint DrawIcon(uint rgb, bool online)
 	{
 		// Draw at the system's small icon size so it stays sharp at any DPI
 		var size = Math.Max(16, User32.GetSystemMetrics(SM_CXSMICON));
 		var s = size / 16f;
 		using var canvas = new Canvas(size, size);
-		ReadOnlySpan<PointF> arrow =
-		[
-			new(2.5f * s, 1.5f * s),
-			new(2.5f * s, 13.5f * s),
-			new(5.6f * s, 10.6f * s),
-			new(7.8f * s, 15f * s),
-			new(9.8f * s, 14f * s),
-			new(7.7f * s, 9.8f * s),
-			new(12f * s, 9.8f * s),
-		];
-		canvas.FillPolygon(arrow, 0xFF000000 | rgb);
-		canvas.DrawPolygon(arrow, online ? 0xFFFFFFFF : 0xFF404040, Math.Max(1f, s));
+		const uint outline = 0xFF122039;
+		for (var i = 0; i != 2; ++i)
+		{
+			// The offset pupils look right. Keep the dark outline readable on light taskbars.
+			var x = (4 + 8 * i) * s;
+			canvas.RoundRect(new RectF(x - 3.5f * s, 2 * s, 7 * s, 12 * s), 3.5f * s, online ? 0xFFFFFFFF : 0xFFCECECE, outline, s);
+			canvas.FillCircle(x + .6f * s, 8.5f * s, 2.5f * s, 0xFF000000 | rgb);
+			canvas.FillCircle(x + .9f * s, 8.5f * s, 1.6f * s, outline);
+			canvas.FillCircle(x + .25f * s, 7.7f * s, .65f * s, 0xFFFFFFFF);
+		}
 		Gdip.GdipCreateHICONFromBitmap(canvas.Bitmap, out var icon);
 		return icon;
 	}
