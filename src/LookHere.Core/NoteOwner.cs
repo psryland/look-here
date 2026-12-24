@@ -7,6 +7,7 @@ namespace LookHere.Core;
 public sealed class NoteOwner
 {
 	private readonly Lock m_lock = new();
+	private readonly Dictionary<ChannelWriter<JsonObject>, (string Id, string Name)> m_sessions = [];
 	private readonly HashSet<string> m_submissions = new(StringComparer.Ordinal);
 	private ChannelWriter<JsonObject>? m_connection;
 	private string? m_name;
@@ -29,6 +30,47 @@ public sealed class NoteOwner
 	/// <summary>Destination to capture when opening a note.</summary>
 	public string? OwnerSessionId => Status().SessionId;
 
+	/// <summary>Offer a live connection in the tray without granting it access to notes.</summary>
+	public void Register(ChannelWriter<JsonObject> connection, string id, string name)
+	{
+		// Only a disconnected, previously selected destination can resume without a user action.
+		lock (m_lock)
+		{
+			// A connection's identity is fixed, but the session can be renamed.
+			if (m_sessions.TryGetValue(connection, out var current) && current.Id != id)
+				throw new InvalidOperationException("Session identity changed");
+
+			m_sessions[connection] = (id, name);
+			if (m_connection == connection || (m_connection == null && m_last_id == id))
+				Attach(connection, id, name, m_connection == null ? null : id, resume: true);
+		}
+	}
+
+	/// <summary>Capture the live destinations and owner together for one menu invocation.</summary>
+	public (string? Owner, string? Name, (string Id, string Name, Func<bool> Select)[] Choices) Destinations()
+	{
+		// Bind each action to its original connection, not just a possibly reused display name.
+		lock (m_lock)
+		{
+			// Recheck the observed owner after the menu closes.
+			var owner = Status();
+			var choices = m_sessions.OrderBy(pair => pair.Value.Name, StringComparer.CurrentCultureIgnoreCase)
+				.Select(pair => (pair.Value.Id, pair.Value.Name, (Func<bool>)(() => Select(pair.Key, owner.SessionId)))).ToArray();
+			return (owner.SessionId, owner.Name, choices);
+		}
+	}
+
+	/// <summary>Accept a tray selection only while the listed pipe is still connected.</summary>
+	private bool Select(ChannelWriter<JsonObject> connection, string? expected_owner)
+	{
+		// Selection and disconnect must not race.
+		lock (m_lock)
+		{
+			// Bind to the same connection even if the session has been renamed.
+			return m_sessions.TryGetValue(connection, out var session) && Attach(connection, session.Id, session.Name, expected_owner);
+		}
+	}
+
 	/// <summary>Claim ownership only if the owner seen before confirmation is still current. Each connection has a distinct outbound queue.</summary>
 	public bool Attach(ChannelWriter<JsonObject> connection, string session_id, string name, string? expected_owner_session_id, bool resume = false)
 	{
@@ -36,7 +78,8 @@ public sealed class NoteOwner
 		lock (m_lock)
 		{
 			// A stale confirmation cannot displace a different session.
-			if ((m_connection != null ? m_last_id : null) != expected_owner_session_id || (resume && m_last_id != session_id))
+			if ((m_connection != null ? m_last_id : null) != expected_owner_session_id || (resume && m_last_id != session_id) ||
+				(m_sessions.TryGetValue(connection, out var session) && session.Id != session_id))
 				return false;
 
 			// A new connection cannot inherit the previous connection's submissions, even after a reload.
@@ -68,6 +111,10 @@ public sealed class NoteOwner
 		// A status probe or a replaced owner may close at any time.
 		lock (m_lock)
 		{
+			// Closing a pipe removes its listing. Disabling delivery leaves a live session selectable.
+			if (!forget && connection != null)
+				m_sessions.Remove(connection);
+
 			// Only the tray can release an owner other than itself.
 			if (connection != null && connection != m_connection)
 				return false;

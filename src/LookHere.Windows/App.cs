@@ -7,10 +7,10 @@ using Microsoft.Win32;
 
 namespace LookHere.Windows;
 
-/// <summary>The tray application: wires the relay connection to the overlay, transmitter, tray icon, session popup and local agent API. UI thread only.</summary>
+/// <summary>The tray application: wires the relay connection to the overlay, transmitter, tray icon, session window and local agent API. UI thread only.</summary>
 internal sealed class App : IDisposable
 {
-	/// <summary>Pointer size choices in the tray menu (percent).</summary>
+	/// <summary>Pointer size choices in Settings (percent).</summary>
 	private static readonly (int Size, string Name)[] PointerSizes = [(60, "Small"), (PointerFrame.DefaultSize, "Normal"), (150, "Large"), (220, "Huge")];
 
 	/// <summary>How often to look for a new release while running (24 hours).</summary>
@@ -24,7 +24,8 @@ internal sealed class App : IDisposable
 	private readonly Overlay m_overlay;
 	private readonly Transmitter m_transmitter;
 	private readonly TrayIcon m_tray;
-	private readonly SessionPopup m_popup;
+	private readonly SessionWindow m_session;
+	private readonly SettingsWindow m_options;
 	private readonly LocalApi m_api;
 	private readonly NoteStore m_store;
 	private NoteWindow? m_editor;
@@ -61,18 +62,19 @@ internal sealed class App : IDisposable
 		m_target.SetMonitor(m_settings.TargetMonitor);
 		m_overlay = new Overlay(m_ui, m_target, hide_from_capture: !m_settings.ShowInCapture);
 
-		// Sending side, tray icon and popup
+		// Sending side, tray icon and session window
 		m_transmitter = new Transmitter(m_ui, m_relay, m_settings);
 		m_tray = new TrayIcon();
-		m_tray.Clicked += () => m_popup!.Toggle();
+		m_tray.Clicked += Activate;
 		m_tray.MenuRequested += ShowMenu;
 		m_tray.SessionLocked += m_transmitter.Cancel;
 		m_tray.DisplayChanged += Housekeeping;
-		m_popup = new SessionPopup();
-		m_popup.JoinRequested += OnJoinRequested;
-		m_popup.RenameRequested += OnRename;
-		m_popup.LeaveRequested += m_relay.Leave;
-		m_popup.NewCodeRequested += m_relay.NewCode;
+		m_session = new SessionWindow();
+		m_session.JoinRequested += OnJoinRequested;
+		m_session.RenameRequested += OnRename;
+		m_session.LeaveRequested += m_relay.Leave;
+		m_session.NewCodeRequested += m_relay.NewCode;
+		m_options = new SettingsWindow(SettingsRows);
 
 		// Local agents talk to the app over a named pipe
 		var commands = new AgentCommands(m_overlay, m_relay, Activate, m_relay.Join);
@@ -86,7 +88,7 @@ internal sealed class App : IDisposable
 			m_tray.NoteRequested += BeginNote;
 			m_tray.SessionLocked += CancelNote;
 			m_tray.DisplayChanged += CancelNote;
-			SetNoteKey(m_settings.NoteKey);
+			SetNoteKey(m_settings.NoteKey, m_settings.NoteModifiers);
 			m_cleanup = m_ui.StartTimer(3_600_000, () => CleanupNotes());
 			CleanupNotes();
 		}
@@ -101,7 +103,7 @@ internal sealed class App : IDisposable
 		m_housekeeping = m_ui.StartTimer(1000, Housekeeping);
 		Housekeeping();
 		if (show_popup)
-			m_popup.Show();
+			m_session.Show();
 
 		// Look for updates quietly now and daily; the user is only told when there is one
 		m_update_timer = m_ui.StartTimer(UpdateCheckIntervalMs, () => CheckForUpdates(quiet: true));
@@ -111,8 +113,17 @@ internal sealed class App : IDisposable
 	/// <summary>Run the message loop until the user quits.</summary>
 	public void Run()
 	{
-		// The popup gets dialog keyboard handling (Tab, Enter, Esc) while it is visible
-		UiDispatcher.Run(() => m_editor == null && m_popup.IsVisible ? m_popup.Handle : 0);
+		// Only the active dialog handles Tab, Enter and Esc. The note editor owns its own shortcuts.
+		UiDispatcher.Run(msg =>
+		{
+			// Do not forward keys from other windows to either dialog.
+			var active = User32.GetForegroundWindow();
+			if (m_editor != null || (active != m_session.Handle && active != m_options.Handle))
+				return false;
+
+			// Give the recorder first refusal before dialog navigation consumes Esc or Enter.
+			return (active == m_options.Handle && m_options.RecordKey(msg)) || User32.IsDialogMessageW(active, msg);
+		});
 	}
 
 	/// <summary>Leave the session and release everything.</summary>
@@ -134,7 +145,8 @@ internal sealed class App : IDisposable
 		}).Wait(TimeSpan.FromSeconds(3));
 
 		// Windows last
-		m_popup.Dispose();
+		m_options.Dispose();
+		m_session.Dispose();
 		m_tray.Dispose();
 		m_overlay.Dispose();
 		m_ui.Dispose();
@@ -147,10 +159,10 @@ internal sealed class App : IDisposable
 		m_relay.Join(code);
 	}
 
-	/// <summary>Bring up the session popup.</summary>
+	/// <summary>Bring up the session window.</summary>
 	public void Activate()
 	{
-		m_popup.Show();
+		m_session.Show();
 	}
 
 	/// <summary>Show the new session state everywhere.</summary>
@@ -159,11 +171,15 @@ internal sealed class App : IDisposable
 		// The overlay drops pointers of members who left
 		m_snap = snap;
 		m_overlay.OnSession(snap);
-		m_popup.Update(snap, m_settings.Name, m_settings.HoldKeyName);
+		m_session.Update(snap, m_settings.Name, m_settings.HoldKeyName);
 
 		// A chosen recipient who left falls back to automatic
 		if (m_transmitter.Recipient != 0 && snap.Members.All(m => m.Id != m_transmitter.Recipient))
 			m_transmitter.Recipient = 0;
+
+		// A participant joining or leaving changes the available pointing actions.
+		if (m_options.IsVisible)
+			m_options.Refresh();
 
 		// The tray icon is drawn in this user's colour, and its tip summarises the session
 		var online = snap.Connection == EConnection.Online;
@@ -179,7 +195,7 @@ internal sealed class App : IDisposable
 		m_tray.SetTip($"{AppConfig.Title(AppConfig.ProductName)}\n{state}");
 	}
 
-	/// <summary>Join the session typed or pasted into the popup.</summary>
+	/// <summary>Join the session typed or pasted into the session window.</summary>
 	private void OnJoinRequested(string text)
 	{
 		// Bad input is reported but left in the box for correction
@@ -188,7 +204,7 @@ internal sealed class App : IDisposable
 			m_tray.ShowBalloon(AppConfig.ProductName, "That isn't a valid session code. Codes look like ABCD-2345.", ENotice.Warning);
 			return;
 		}
-		m_popup.ClearJoin();
+		m_session.ClearJoin();
 		m_relay.Join(code);
 	}
 
@@ -203,7 +219,7 @@ internal sealed class App : IDisposable
 		m_settings.Name = name;
 		m_settings.Save();
 		m_relay.Rename(name);
-		m_popup.Update(m_snap, name, m_settings.HoldKeyName);
+		m_session.Update(m_snap, name, m_settings.HoldKeyName);
 	}
 
 	/// <summary>Periodic checks: tell others about this user's pointing area, and recover from a closed shared window.</summary>
@@ -232,32 +248,69 @@ internal sealed class App : IDisposable
 	/// <summary>Build and show the tray menu.</summary>
 	private void ShowMenu(POINT pt)
 	{
-		// Session actions first, then settings, then app actions
-		var snap = m_snap;
-		var others = snap.Members.Where(m => m.Id != snap.Me).ToList();
+		// Keep frequent actions directly accessible without exposing the full settings list.
 		var menu = new Menu();
 		menu.Item("Show session…", Activate);
 		menu.Separator();
+		if (AppConfig.Profile.Length == 0)
+		{
+			// Local Copilot destinations are independent of the remote pointing room.
+			var (owner, name, choices) = m_api.Notes.Destinations();
+			var sessions = new Menu();
+			sessions.Item("None", m_api.Notes.Detach, owner == null);
+			sessions.Separator();
+			if (choices.Length == 0)
+				sessions.Label("No Copilot sessions connected");
 
-		// A local destination is not a member of the remote room.
+			foreach (var choice in choices)
+			{
+				// Disambiguate identical display names without making every label a session ID.
+				var duplicate = choices.Any(other => other.Id != choice.Id && other.Name == choice.Name);
+				var label = duplicate ? $"{choice.Name} ({choice.Id.Truncate(8)})" : choice.Name;
+				sessions.Item(label, () =>
+				{
+					// Never redirect a note to a replacement connection from a stale menu.
+					if (!choice.Select())
+						m_tray.ShowBalloon(AppConfig.ProductName, "Copilot sessions changed. Open the menu and select again.", ENotice.Warning);
+				}, choice.Id == owner);
+			}
+			menu.Sub($"Receiving AI Session: {name ?? "None"}", sessions);
+		}
+		menu.Item("Show pointers in my screen share", ToggleShowInCapture, m_settings.ShowInCapture);
+		menu.Separator();
+		menu.Item("Settings…", m_options.Show);
+		menu.Separator();
+
+		// Keep the current version and update action together.
+		menu.Label($"Installed version: {AppConfig.Version}");
+		if (m_update is { } update)
+			menu.Item($"Update to version {update.Version}…", () => InstallUpdate(always_confirm: false), enabled: !m_update_busy);
+		else
+			menu.Item("Check for updates…", () => CheckForUpdates(quiet: false), enabled: !m_update_busy);
+
+		menu.Separator();
+		menu.Item("Quit", UiDispatcher.Quit);
+		menu.Show(m_tray.Handle, pt);
+	}
+
+	/// <summary>Build the settings controls from the current profile, room and Windows registrations.</summary>
+	private List<Setting> SettingsRows()
+	{
+		// Only the default profile owns the note shortcut.
+		var rows = new List<Setting>();
 		if (AppConfig.Profile.Length == 0)
 		{
 			// Keep an unavailable shortcut visible so the user can choose another.
-			var owner = m_api.Notes.OwnerName;
-			menu.Label($"Notes go to: {owner ?? "no Copilot session"}");
-			if (owner != null)
-				menu.Item($"Stop sending to {owner}", m_api.Notes.Detach);
+			rows.Add(new("Copilot notes"));
 
-			var shortcuts = new Menu();
-			foreach (var (vk, name) in Settings.NoteKeys)
-				shortcuts.Item(name, () => SetNoteKey(vk), AppConfig.NoteHotkey == name);
-
-			menu.Sub($"Note shortcut ({AppConfig.NoteHotkey})", shortcuts);
-			menu.Item("Delete saved notes now…", DeleteNotes);
-			menu.Separator();
+			rows.Add(new($"Choose hotkey ({AppConfig.NoteHotkey})", () => m_options.ChooseHotkey(SetNoteKey)));
+			rows.Add(new("Delete saved notes now…", DeleteNotes));
 		}
 
 		// Who this user's pointer goes to
+		rows.Add(new("Pointing"));
+		var snap = m_snap;
+		var others = snap.Members.Where(m => m.Id != snap.Me).ToList();
 		var recipients = new Menu();
 		if (others.Count != 0)
 		{
@@ -269,7 +322,7 @@ internal sealed class App : IDisposable
 				recipients.Item($"{m.Name}{sharing}", () => m_transmitter.Recipient = id, m_transmitter.Recipient == id);
 			}
 		}
-		menu.Sub($"Point on ({m_settings.HoldKeyName})", recipients);
+		rows.Add(new("Point on", Choices: recipients, Enabled: others.Count != 0));
 
 		// Where other people's pointers appear on this screen
 		var area = new Menu();
@@ -284,45 +337,43 @@ internal sealed class App : IDisposable
 		if (m_target.Kind == ETargetKind.Window)
 			area.Item($"Window: {m_target.Label()}", () => { }, is_checked: true);
 
-		area.Item("Pick a window…", () => m_transmitter.PickWindow(hwnd =>
+		area.Item("Pick a window…", () =>
 		{
-			// The chosen window's client area becomes the target until it closes or another area is chosen
-			m_target.SetWindow(hwnd);
-			Housekeeping();
-		}));
-		menu.Sub("What I'm sharing", area);
+			// Avoid covering the window the user wants to pick.
+			m_options.Hide();
+			m_transmitter.PickWindow(hwnd =>
+			{
+				// The chosen window's client area becomes the target until it closes or another area is chosen.
+				m_target.SetWindow(hwnd);
+				Housekeeping();
+			});
+		});
+		rows.Add(new("What I'm sharing", Choices: area));
 
 		// Frames make this user's pointer map onto part of a window, e.g. the shared screen inside a meeting app
 		var frames = new Menu();
-		frames.Item("Draw a frame inside a window…", m_transmitter.DrawFrame);
+		frames.Item("Draw a frame inside a window…", () =>
+		{
+			// Leave the intended drawing surface unobstructed.
+			m_options.Hide();
+			m_transmitter.DrawFrame();
+		});
 		frames.Item("Clear frames", m_transmitter.ClearFrames, enabled: m_transmitter.HasFrames);
-		menu.Sub("Pointing frames", frames);
-		menu.Separator();
+		rows.Add(new("Pointing frames", Choices: frames));
 
 		// Settings
 		var keys = new Menu();
 		foreach (var (vk, name) in Settings.HoldKeys)
 			keys.Item(name, () => SetHoldKey(vk), m_settings.HoldKey == vk);
 
-		menu.Sub("Hold key to point", keys);
+		rows.Add(new($"Hold key to point ({m_settings.HoldKeyName})", Choices: keys));
 		var sizes = new Menu();
 		foreach (var (size, name) in PointerSizes)
 			sizes.Item(name, () => SetPointerSize(size), m_settings.PointerSize == size);
 
-		menu.Sub("Pointer size", sizes);
-		menu.Item("Show pointers in my screen share", ToggleShowInCapture, m_settings.ShowInCapture);
-		menu.Item("Open join links with this app", ToggleProtocolHandler, ProtocolHandler.IsRegistered);
-		if (AppConfig.Profile.Length == 0)
-			AddStartupOption(menu);
+		rows.Add(new($"Pointer size ({m_settings.PointerSize}%)", Choices: sizes));
 
-		menu.Separator();
-
-		// Session code and membership
-		var has_code = snap.Code is not null;
-		menu.Item("Copy code", () => Clipboard.SetText(snap.Code!.Value.Display), enabled: has_code);
-		menu.Item("Copy join link", () => Clipboard.SetText(AppConfig.JoinLink(snap.Code!.Value)), enabled: has_code);
-		menu.Item("New code", m_relay.NewCode, enabled: snap.IsOwner);
-		menu.Item("Leave session", m_relay.Leave, enabled: snap.IsShared || (has_code && !snap.IsOwner));
+		// Copy, copy link, new code and leave already have buttons in the session window.
 		var remove = new Menu();
 		if (snap.IsOwner)
 		{
@@ -332,34 +383,45 @@ internal sealed class App : IDisposable
 				remove.Item(m.Name, () => m_relay.Kick(id));
 			}
 		}
-		menu.Sub("Remove", remove);
-		menu.Separator();
+		rows.Add(new("Remove participant", Choices: remove, Enabled: snap.IsOwner && others.Count != 0));
 
-		// Version and manual downloads are available even if the update check fails
-		menu.Label($"Installed version: {AppConfig.Version}");
-		if (m_update is { } update)
-			menu.Item($"Update to version {update.Version}…", () => InstallUpdate(always_confirm: false), enabled: !m_update_busy);
-		else
-			menu.Item("Check for updates…", () => CheckForUpdates(quiet: false), enabled: !m_update_busy);
+		// Windows integration and manual downloads remain available independently of the relay.
+		rows.Add(new("Application"));
+		rows.Add(new("Open join links with this app", ToggleProtocolHandler, Checked: ProtocolHandler.IsRegistered));
+		if (AppConfig.Profile.Length == 0)
+			AddStartupOption(rows);
 
-		menu.Item("Download latest release…", OpenReleasesPage);
-		menu.Item("Quit", UiDispatcher.Quit);
-		m_tray.ShowMenu(menu, pt);
+		rows.Add(new("Download latest release…", OpenReleasesPage));
+		return rows;
 	}
 
 	/// <summary>Register the local editor shortcut without disrupting an existing binding.</summary>
-	private void SetNoteKey(int vk)
+	private void SetNoteKey(int vk, uint modifiers)
 	{
 		// Report conflicts without persisting an unusable replacement.
-		var name = Settings.NoteKeys.Single(key => key.Vk == vk).Name;
-		if (!m_tray.RegisterNoteKey(vk))
+		var name = NoteShortcut.Name(vk, modifiers);
+		if (vk == m_settings.HoldKey)
 		{
-			// Another application may own this shortcut.
-			m_tray.ShowBalloon(AppConfig.ProductName, $"Cannot register {name}. Choose another note shortcut in the tray menu.", ENotice.Warning);
+			// The pointer hook acts on the key before Windows processes modifiers.
+			User32.MessageBoxW(m_options.Handle, $"{name} uses the hold-to-point key. Choose another key.", AppConfig.ProductName, User32.MB_OK | User32.MB_ICONWARNING);
 			return;
 		}
+		if (!m_tray.RegisterNoteKey(vk, modifiers))
+		{
+			// Another application may own this shortcut. Startup has no visible settings window.
+			var error = $"Cannot register {name}. Choose another note shortcut in Settings.";
+			if (m_options.IsVisible)
+				User32.MessageBoxW(m_options.Handle, error, AppConfig.ProductName, User32.MB_OK | User32.MB_ICONWARNING);
+			else
+				m_tray.ShowBalloon(AppConfig.ProductName, error, ENotice.Warning);
+
+			return;
+		}
+
+		// Publish only the shortcut Windows accepted.
 		AppConfig.NoteHotkey = name;
 		m_settings.NoteKey = vk;
+		m_settings.NoteModifiers = modifiers;
 		m_settings.Save();
 	}
 
@@ -367,7 +429,7 @@ internal sealed class App : IDisposable
 	private void BeginNote()
 	{
 		// Bind the draft to its original recipient even if ownership changes while typing.
-		if (m_editor != null)
+		if (m_options.CancelHotkey() || m_editor != null)
 			return;
 
 		if (m_api.Notes.OwnerSessionId is not { } recipient)
@@ -451,9 +513,18 @@ internal sealed class App : IDisposable
 	/// <summary>Change the hold-to-point key.</summary>
 	private void SetHoldKey(int vk)
 	{
+		// Keep the two shortcuts distinct regardless of which setting changes first.
+		if (vk == m_settings.NoteKey)
+		{
+			// Leave both bindings intact.
+			User32.MessageBoxW(m_options.Handle, "This key is used for Copilot notes. Choose another key.", AppConfig.ProductName, User32.MB_OK | User32.MB_ICONWARNING);
+			return;
+		}
+
+		// Refresh the session hint immediately.
 		m_settings.HoldKey = vk;
 		m_settings.Save();
-		m_popup.Update(m_snap, m_settings.Name, m_settings.HoldKeyName);
+		m_session.Update(m_snap, m_settings.Name, m_settings.HoldKeyName);
 	}
 
 	/// <summary>Change the size of this user's pointer on other screens.</summary>
@@ -472,9 +543,9 @@ internal sealed class App : IDisposable
 	}
 
 	/// <summary>Offer per-user sign-in launch for this copy of the portable app.</summary>
-	private void AddStartupOption(Menu menu)
+	private void AddStartupOption(List<Setting> rows)
 	{
-		// Read the actual registration so opening the menu never opts the user in or redirects another copy.
+		// Read the actual registration so opening Settings never opts the user in or redirects another copy.
 		const string path = @"Software\Microsoft\Windows\CurrentVersion\Run";
 		const string name = "LookHere";
 		const string label = "Start with Windows";
@@ -484,16 +555,16 @@ internal sealed class App : IDisposable
 			// A moved executable can be registered again from its new location.
 			using var key = Registry.CurrentUser.OpenSubKey(path);
 			var enabled = string.Equals(key?.GetValue(name) as string, command, StringComparison.OrdinalIgnoreCase);
-			menu.Item(label, () => SetStartup(!enabled), enabled);
+			rows.Add(new(label, () => SetStartup(!enabled), Checked: enabled));
 		}
 		catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
 		{
-			// Keep unrelated tray actions available on restricted machines.
-			menu.Item(label, () => SetStartup(true), enabled: false);
+			// Keep unrelated settings available on restricted machines.
+			rows.Add(new(label, () => SetStartup(true), Checked: false, Enabled: false));
 			m_tray.ShowBalloon(AppConfig.ProductName, $"Could not read the startup setting: {ex.Message}", ENotice.Error);
 		}
 
-		// Only an explicit menu click may change the current user's sign-in command.
+		// Only an explicit checkbox click may change the current user's sign-in command.
 		void SetStartup(bool enable)
 		{
 			// Never remove a registration that another copy has taken over.

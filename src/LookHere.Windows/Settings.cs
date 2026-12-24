@@ -26,8 +26,8 @@ internal sealed class Settings
 	public bool ShowInCapture { get; set; } = true;
 
 	// Keep capture shortcuts distinct from keys used to transmit remote pointers.
-	public static readonly (int Vk, string Name)[] NoteKeys = [(Native.User32.VK_PAUSE, "Pause"), (0x7C, "F13"), (0x7D, "F14")];
 	public int NoteKey { get; set; } = Native.User32.VK_PAUSE;
+	public uint NoteModifiers { get; set; }
 	public int NoteDays { get; set; } = 3;
 	public int NoteMegabytes { get; set; } = 500;
 	public int FocusLongEdge { get; set; } = 1024;
@@ -54,13 +54,17 @@ internal sealed class Settings
 		if (!Palette.IsValidSlot(settings.ColourPref))
 			settings.ColourPref = -1;
 
-		if (settings.HoldKey is < 1 or > 254 || NoteKeys.Any(key => key.Vk == settings.HoldKey))
+		// Reset an invalid combination as a unit rather than registering an unintended bare key.
+		if (!NoteShortcut.IsValid(settings.NoteKey, settings.NoteModifiers))
+		{
+			// Pause is the default even for profiles without a modifier field.
+			settings.NoteKey = Native.User32.VK_PAUSE;
+			settings.NoteModifiers = 0;
+		}
+		if (settings.HoldKey is < 1 or > 254 || settings.HoldKey == settings.NoteKey)
 			settings.HoldKey = Native.User32.VK_RCONTROL;
 
 		// Only positive storage and crop limits are meaningful.
-		if (!NoteKeys.Any(key => key.Vk == settings.NoteKey))
-			settings.NoteKey = Native.User32.VK_PAUSE;
-
 		settings.NoteDays = Math.Clamp(settings.NoteDays, 1, TimeSpan.MaxValue.Days);
 		settings.NoteMegabytes = Math.Max(1, settings.NoteMegabytes);
 		settings.FocusLongEdge = Math.Max(1, settings.FocusLongEdge);

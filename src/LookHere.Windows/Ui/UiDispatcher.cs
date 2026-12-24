@@ -78,14 +78,14 @@ internal sealed class UiDispatcher : NativeWindow
 		id = 0;
 	}
 
-	/// <summary>Run the message loop until <see cref="Quit"/>. 'dialog' returns the window that should get dialog keyboard handling.</summary>
-	public static void Run(Func<nint> dialog)
+	/// <summary>Run until <see cref="Quit"/>, giving the active dialog first chance to consume messages.</summary>
+	public static void Run(Func<MSG, bool> dialog)
 	{
 		// Dialog-style windows need IsDialogMessage for Tab, Enter and Esc handling
 		while (User32.GetMessageW(out var msg, 0, 0, 0) > 0)
 		{
-			var hwnd = dialog();
-			if (hwnd != 0 && User32.IsDialogMessageW(hwnd, msg))
+			// Do not translate a captured shortcut into a character.
+			if (dialog(msg))
 				continue;
 
 			User32.TranslateMessage(msg);

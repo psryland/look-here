@@ -17,10 +17,10 @@
 ## 2. User experience
 
 ### 2.1 Starting and joining
-1. The user runs `LookHere.exe`. A tray icon appears and a small popup shows **this instance's code**, e.g. `K7QM-4PZX`, with **Copy** and **Copy link** buttons.
+1. The user runs `LookHere.exe`. A tray icon appears and the session window shows **this instance's code**, e.g. `K7QM-4PZX`, with **Copy** and **Copy link** buttons.
 2. The user pastes the code (or link) into the call chat. The other person runs the app, pastes it into **Join someone** and presses Enter.
-   When the popup opens it pre-fills the join box if the clipboard holds a code or link, so joining is usually one click.
-3. Everyone sees a notification ("Alice joined"). Joins are accepted automatically; the owner can remove people from the tray menu.
+   When the window opens it pre-fills the join box if the clipboard holds a code or link, so joining is usually one click.
+3. Everyone sees a notification ("Alice joined"). Joins are accepted automatically; the owner can remove people in Settings.
 
 Every instance always has its own room and code, so it doesn't matter who shares first. Joining someone else's code moves you into their session; **Leave** returns you to your own.
 
@@ -31,7 +31,7 @@ Every instance always has its own room and code, so it doesn't matter who shares
   - left click = ripple, left drag = laser trail, right click = pulse, wheel = pointer size.
 - Releasing the key, pressing **Esc**, pressing any other key (e.g. a Ctrl+C shortcut), locking the workstation or leaving the session stops pointing and hides the pointer.
   The hold key itself is never swallowed, so Ctrl shortcuts keep working.
-- With several people in a session, the pointer goes to an automatically chosen person (the only other person, otherwise the owner) or to a person chosen in the tray menu.
+- With several people in a session, the pointer goes to an automatically chosen person (the only other person, otherwise the owner) or to a person chosen in Settings.
 
 ### 2.3 Receiving
 - Remote pointers are drawn above everything on this user's **shared area**: a chosen monitor (default: primary) or a picked window's client area. It should match what the user is sharing in the call.
@@ -40,11 +40,11 @@ Every instance always has its own room and code, so it doesn't matter who shares
 
 ### 2.4 Links
 `https://<site>/j/K7QM4PZX` opens a landing page that tries `lookhere://join/K7QM4PZX` and otherwise offers the download and shows the code to paste.
-The `lookhere://` handler is written to `HKCU\Software\Classes\lookhere` only when the user opts in from the tray menu ("Open join links with this app"), so the app stays install-free by default.
+The `lookhere://` handler is written to `HKCU\Software\Classes\lookhere` only when the user opts in from Settings ("Open join links with this app"), so the app stays install-free by default.
 A registered handler is re-pointed at the current exe at startup, because a portable exe can move.
 
-The default profile also offers **Start with Windows**. Only an explicit tray menu action changes the current user's `Run` value named `LookHere`.
-It launches the quoted executable with `--startup`, suppressing the initial popup and leaving an existing instance alone. Moving the app requires opting in at the new path.
+The default profile also offers **Start with Windows**. Only an explicit change in Settings changes the current user's `Run` value named `LookHere`.
+It launches the quoted executable with `--startup`, suppressing the initial window and leaving an existing instance alone. Moving the app requires opting in at the new path.
 
 ## 3. Architecture
 
@@ -173,7 +173,7 @@ messages, and carries samples whenever there is no direct path. Each pair of mem
   also through the relay. Receivers de-duplicate by sequence number per member, so a sample that arrives by both routes is delivered once.
 - **Scope.** Pairs reset when the client enters a different room or gets a new member id, and survive a relay reconnect that resumes the same slot.
   Symmetric NATs on both sides, or networks that block outbound UDP, simply stay relayed.
-- The session popup shows each member as "direct" or "relayed", and the `get_session` agent tools report the same as `path`.
+- The session window shows each member as "direct" or "relayed", and the `get_session` agent tools report the same as `path`.
 
 ## 5. Coordinates, targets and frames
 
@@ -196,11 +196,10 @@ messages, and carries samples whenever there is no direct path. Each pair of mem
 - **Transmitter.** A low-level keyboard hook is always installed (to see the hold key). A low-level mouse hook is installed only while pointing, picking a window or drawing a frame, and swallows clicks then.
   A transparent capture window under the cursor keeps hover effects and tooltips from triggering in the app underneath.
   Hooks run with no blocking work, and the cursor clip is released on stop, crash, Esc or workstation lock.
-- **Tray icon** shows the app's pair of eyes with irises in the user's palette colour (grey when offline). Left click toggles the session popup; right click opens the menu:
-  show session, point on ▸, what I'm sharing ▸ (monitors / pick a window), pointing frames ▸, hold key ▸, pointer size ▸, show pointers in my screen share,
-  open join links with this app, copy code, copy join link, new code, leave session, remove ▸ (owner), installed version, check for updates… (or update to version X…),
-  download latest release… (GitHub), quit.
-- **Session popup**, centred on the primary monitor: code, copy buttons, join box, member list, name, leave, new code, a usage hint and a "Minimise to tray" button. Clicking elsewhere or pressing Esc also hides it; the app keeps running in the tray.
+- **Tray icon** shows the app's pair of eyes with irises in the user's palette colour (grey when offline). Left click brings up the session window; right click opens the menu:
+  show session, Receiving AI Session ▸ (default profile), show pointers in my screen share, settings, installed version, check for updates… (or update to version X…), quit.
+- **Session window**: code, copy buttons, join box, member list, name, leave, new code, a usage hint and a "Minimise to tray" button. It stays open on focus loss. Close and Esc hide it without quitting or losing its position.
+- **Settings dialog**: note shortcut and deletion, pointing recipient, shared area, frames, hold key, pointer size, participant removal, join links, sign-in launch and manual downloads. Changes apply immediately.
 - **Single instance** per user, logon session and profile (named mutex). A second launch forwards its join code (or "activate") to the running instance over the local pipe and exits.
 - **Settings** (`%APPDATA%\LookHere\settings.json`): name, colour preference, hold key, shared monitor, pointer size, show in capture. Crash logs go to the same directory.
 - **Updates.** The app reads the GitHub `releases/latest` API at startup and every 24 hours. A newer `vMAJOR.MINOR.PATCH` tag is announced once per version
@@ -251,17 +250,21 @@ Tools: `get_session` (members, what each shares and its aspect ratio), `point_at
 ### Local note submissions
 
 `LookHere.exe attach` connects one extension to the current-user API over stdio. `--running-only` never starts the tray.
-`look_here_status` reports the shortcut and destination. `look_here_attach` compares the observed owner ID again after any takeover
+`look_here_status` reports the shortcut, destination and `session_picker` capability. `look_here_register` lists a live connection by session ID and name.
+Registration grants no delivery or crop access except when resuming the last disconnected owner. The tray selects a live connection, not a name.
+`look_here_attach` compares the observed owner ID again after any takeover
 confirmation. Only the current connection receives `submission` events or can request `look_here_crop` for those IDs. A disconnect
 remembers the session ID for reload, not crop rights. `look_here_detach` and the tray stop action forget the destination.
 
-Pause starts a focusable local editor, not a pointer sprite. The frozen monitor is never annotated on disk. `notes.json` records physical
+The note shortcut (default Pause) starts a focusable local editor, not a pointer sprite. The frozen monitor is never annotated on disk. `notes.json` records physical
 screen coordinates and window metadata; the extension converts points to the clean focus image's pixels when attached. For a closer view,
 specify a one-based mark or a physical screen rectangle and a scale up to 1. Sending without an image does not disable later crop requests.
 
 Storage is `%LOCALAPPDATA%\LookHere\submissions`. Cancel writes nothing. On startup, after submission and hourly, remove old submissions,
-then the oldest over budget, retaining the newest. Tray deletion also removes the newest. Defaults in `settings.json`: `note_days` 3,
-`note_megabytes` 500, `focus_long_edge` 1024, `focus_min_width` 400, `focus_min_height` 300, `note_key` 19 (Pause).
+then the oldest over budget, retaining the newest. Deletion from Settings also removes the newest. Defaults in `settings.json`: `note_days` 3,
+`note_megabytes` 500, `focus_long_edge` 1024, `focus_min_width` 400, `focus_min_height` 300, `note_key` 19 (Pause),
+`note_modifiers` 0 (Windows flags: Alt 1, Ctrl 2, Shift 4). Settings records only while the chooser has focus.
+The tray registers the replacement with `RegisterHotKey` before releasing the old binding.
 
 ## 8. Security summary
 - Joining needs the full code; guessing is online only, rate limited per room and IP, and triggers an automatic rekey. Every join is announced, every pointer is named, and the owner can remove anyone.

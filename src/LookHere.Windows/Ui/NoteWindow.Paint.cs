@@ -7,7 +7,7 @@ namespace LookHere.Windows.Ui;
 internal sealed partial class NoteWindow
 {
 	private const uint Ink = 0xFFFF405E, Yellow = 0x78FFDC19, Accent = 0xFF63E3D3, Panel = 0xFF142031;
-	private static readonly string[] s_buttons = ["Select (0) · Drag a mark, comment or anchor", "Comment (1) · Drag to anchor", "Highlight (2) · Shift: freehand", "Arrow (3)", "Pen (4)", "Rectangle (5)", "Undo (Ctrl+Z)", "Redo (Ctrl+Y)", "Send (Ctrl+Enter) · Shift: text only", "Cancel (Esc)"];
+	private static readonly string[] s_buttons = ["Select (1) · Drag a mark, comment or anchor", "Comment (2) · Drag to anchor", "Highlight (3) · Shift: freehand", "Arrow (4)", "Pen (5)", "Rectangle (6)", "Undo (Ctrl+Z)", "Redo (Ctrl+Y)", "Send (Ctrl+Enter) · Shift: text only", "Cancel (Esc)"];
 
 	/// <summary>Convert an editor measurement at 96 DPI to monitor pixels.</summary>
 	private int Px(int size)

@@ -43,22 +43,24 @@ internal sealed unsafe class TrayIcon : NativeWindow
 
 	/// <summary>Raised for the local note shortcut, independent of the remote hold key.</summary>
 	public event Action? NoteRequested;
-	private int m_note_key;
+	private int m_note_hotkey_id;
 
 	/// <summary>Keep the previous shortcut if the replacement is already registered.</summary>
-	public bool RegisterNoteKey(int vk)
+	public bool RegisterNoteKey(int vk, uint modifiers)
 	{
-		// Each key has its own registration ID. MOD_NOREPEAT prevents re-entry.
-		if (vk == m_note_key)
+		// Include modifiers in the ID so two bindings of the same key can coexist during replacement.
+		var id = vk | ((int)modifiers << 8);
+		if (id == m_note_hotkey_id)
 			return true;
 
-		if (User32.RegisterHotKey(Handle, vk, 0x4000, (uint)vk) == 0)
+		// MOD_NOREPEAT prevents re-entry.
+		if (User32.RegisterHotKey(Handle, id, modifiers | 0x4000, (uint)vk) == 0)
 			return false;
 
-		if (m_note_key != 0)
-			User32.UnregisterHotKey(Handle, m_note_key);
+		if (m_note_hotkey_id != 0)
+			User32.UnregisterHotKey(Handle, m_note_hotkey_id);
 
-		m_note_key = vk;
+		m_note_hotkey_id = id;
 		return true;
 	}
 
@@ -97,32 +99,12 @@ internal sealed unsafe class TrayIcon : NativeWindow
 		Shell32.Shell_NotifyIconW(Shell32.NIM_MODIFY, &nid);
 	}
 
-	/// <summary>Show 'menu' at 'pt' and run the chosen item's action.</summary>
-	public void ShowMenu(Menu menu, POINT pt)
-	{
-		// The owner must be foreground or the menu won't close when the user clicks elsewhere
-		var actions = new List<Action>();
-		var hmenu = menu.Build(actions);
-		try
-		{
-			User32.SetForegroundWindow(Handle);
-			var id = User32.TrackPopupMenu(hmenu, User32.TPM_RIGHTBUTTON | User32.TPM_RETURNCMD | User32.TPM_NONOTIFY, pt.X, pt.Y, 0, Handle, 0);
-			User32.PostMessageW(Handle, User32.WM_NULL, 0, 0);
-			if (id > 0 && id <= actions.Count)
-				actions[id - 1]();
-		}
-		finally
-		{
-			User32.DestroyMenu(hmenu);
-		}
-	}
-
 	/// <inheritdoc/>
 	public override void Dispose()
 	{
 		// Remove the icon before the window so it doesn't linger in the notification area
-		if (m_note_key != 0 && Handle != 0)
-			User32.UnregisterHotKey(Handle, m_note_key);
+		if (m_note_hotkey_id != 0 && Handle != 0)
+			User32.UnregisterHotKey(Handle, m_note_hotkey_id);
 
 		if (m_added)
 		{
@@ -156,7 +138,7 @@ internal sealed unsafe class TrayIcon : NativeWindow
 			case 0x0312: // WM_HOTKEY
 			{
 				// Ignore stale messages after changing the shortcut.
-				if (wparam == m_note_key && m_note_key != 0)
+				if (wparam == m_note_hotkey_id && m_note_hotkey_id != 0)
 					NoteRequested?.Invoke();
 
 				return 0;
@@ -299,8 +281,30 @@ internal sealed class Menu
 		return this;
 	}
 
+	/// <summary>Show the choices at a screen position and invoke the selected action.</summary>
+	public void Show(nint owner, POINT pt)
+	{
+		// The owner must be foreground or the menu won't close when the user clicks elsewhere.
+		var actions = new List<Action>();
+		var hmenu = Build(actions);
+		try
+		{
+			// Keep keyboard navigation with the window that opened the menu.
+			User32.SetForegroundWindow(owner);
+			var id = User32.TrackPopupMenu(hmenu, User32.TPM_RIGHTBUTTON | User32.TPM_RETURNCMD | User32.TPM_NONOTIFY, pt.X, pt.Y, 0, owner, 0);
+			User32.PostMessageW(owner, User32.WM_NULL, 0, 0);
+			if (id > 0 && id <= actions.Count)
+				actions[id - 1]();
+		}
+		finally
+		{
+			// Submenus belong to the native root.
+			User32.DestroyMenu(hmenu);
+		}
+	}
+
 	/// <summary>Create the native menu. Command ids are 1-based indexes into 'actions'.</summary>
-	public nint Build(List<Action> actions)
+	private nint Build(List<Action> actions)
 	{
 		// Submenus are owned by their parent and destroyed with it
 		var hmenu = User32.CreatePopupMenu();

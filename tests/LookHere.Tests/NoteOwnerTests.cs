@@ -7,6 +7,63 @@ namespace LookHere.Tests;
 /// <summary>Ownership must follow a live connection, not a caller-supplied session ID.</summary>
 public sealed class NoteOwnerTests
 {
+	/// <summary>Tray selection is explicit and switching back never restores crop rights.</summary>
+	[Fact]
+	public void TraySelectsOnlyLiveConnections()
+	{
+		// Identical names must not make the two recipients interchangeable.
+		var owner = new NoteOwner();
+		var first = Channel.CreateUnbounded<JsonObject>();
+		var second = Channel.CreateUnbounded<JsonObject>();
+		owner.Register(first.Writer, "a", "Editor");
+		owner.Register(second.Writer, "b", "Editor");
+		var menu = owner.Destinations();
+		Assert.Null(menu.Owner);
+		Assert.True(menu.Choices.Single(c => c.Id == "a").Select());
+		Assert.False(menu.Choices.Single(c => c.Id == "b").Select());
+		Assert.True(owner.Submit("saved", false, "a"));
+		Assert.True(owner.CanCrop(first.Writer, "saved"));
+		Assert.False(second.Reader.TryRead(out _));
+
+		// A new selection invalidates the first session's draft and saved permissions.
+		Assert.True(owner.Destinations().Choices.Single(c => c.Id == "b").Select());
+		Assert.False(owner.Submit("unfinished", false, "a"));
+		Assert.False(owner.CanCrop(first.Writer, "saved"));
+		Assert.False(owner.CanCrop(second.Writer, "saved"));
+		Assert.True(owner.Destinations().Choices.Single(c => c.Id == "a").Select());
+		Assert.False(owner.CanCrop(first.Writer, "saved"));
+
+		// A closed pipe disappears, including from an already open menu.
+		var stale = owner.Destinations().Choices.Single(c => c.Id == "b");
+		owner.Release(second.Writer, forget: false);
+		Assert.False(stale.Select());
+		Assert.Single(owner.Destinations().Choices);
+		Assert.Equal("a", owner.OwnerSessionId);
+	}
+
+	/// <summary>Reload can restore a selected session, but not one explicitly disabled.</summary>
+	[Fact]
+	public void RegisteredSessionResumesOnlyAfterDisconnect()
+	{
+		// Rename and reconnect the selected session.
+		var owner = new NoteOwner();
+		var first = Channel.CreateUnbounded<JsonObject>();
+		var next = Channel.CreateUnbounded<JsonObject>();
+		owner.Register(first.Writer, "a", "First");
+		Assert.True(owner.Destinations().Choices.Single().Select());
+		owner.Register(first.Writer, "a", "Renamed");
+		Assert.Equal("Renamed", owner.OwnerName);
+		Assert.True(owner.Release(first.Writer, forget: false));
+		owner.Register(next.Writer, "a", "Reloaded");
+		Assert.Equal("Reloaded", owner.OwnerName);
+
+		// Stopping leaves the session listed but not selected.
+		owner.Detach();
+		owner.Register(next.Writer, "a", "Reloaded");
+		Assert.Null(owner.OwnerSessionId);
+		Assert.True(owner.Destinations().Choices.Single().Select());
+	}
+
 	/// <summary>Probes and stale confirmations cannot replace an owner or divert a note in progress.</summary>
 	[Fact]
 	public void TakeoverRequiresObservedOwner()

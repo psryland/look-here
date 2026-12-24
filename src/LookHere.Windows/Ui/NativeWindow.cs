@@ -67,13 +67,22 @@ internal abstract unsafe class NativeWindow : IDisposable
 		if (!s_classes.Add(class_name))
 			return;
 
+		// The .NET ApplicationIcon group uses ID 32512 in the executable. Windows picks the small caption icon from the same group.
+		const int application_icon = 32512;
+		var instance = Kernel32.GetModuleHandleW(null);
+		var icon = User32.LoadIconW(instance, application_icon);
+		if (icon == 0)
+			throw new Win32Exception(Marshal.GetLastPInvokeError());
+
+		// LoadIcon returns a shared handle that remains valid for the window class lifetime.
 		fixed (char* name = class_name)
 		{
 			var wc = new WNDCLASSEXW
 			{
 				cbSize = (uint)sizeof(WNDCLASSEXW),
 				lpfnWndProc = &StaticWndProc,
-				hInstance = Kernel32.GetModuleHandleW(null),
+				hInstance = instance,
+				hIcon = icon,
 				hCursor = User32.LoadCursorW(0, cursor),
 				hbrBackground = background,
 				lpszClassName = name,

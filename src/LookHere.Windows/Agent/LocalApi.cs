@@ -191,7 +191,8 @@ internal sealed class LocalApi : IAsyncDisposable
 			var result = cmd switch
 			{
 				"look_here_status" => Status(),
-				"look_here_attach" => Attach(connection, request),
+				"look_here_attach" => Attach(connection, request, register: false),
+				"look_here_register" => Attach(connection, request, register: true),
 				"look_here_detach" => Notes.Release(connection, forget: true) ? Status() : throw new AgentError("Not the note owner"),
 				"look_here_crop" => Crop(connection, request),
 				_ => await m_ui.InvokeAsync(() => m_commands.Execute(cmd, request)).ConfigureAwait(false),
@@ -210,17 +211,25 @@ internal sealed class LocalApi : IAsyncDisposable
 	{
 		// Snapshot once to avoid mixing two session identities.
 		var status = Notes.Status();
-		return new JsonObject { ["owner_name"] = status.Name, ["owner_session_id"] = status.SessionId, ["last_owner_session_id"] = status.LastSessionId, ["hotkey"] = AppConfig.NoteHotkey };
+		return new JsonObject { ["owner_name"] = status.Name, ["owner_session_id"] = status.SessionId, ["last_owner_session_id"] = status.LastSessionId, ["hotkey"] = AppConfig.NoteHotkey, ["session_picker"] = true };
 	}
 
-	/// <summary>Require an explicit observed owner, including null for an unowned app.</summary>
-	private JsonObject Attach(ChannelWriter<JsonObject> connection, JsonObject request)
+	/// <summary>List a session in the picker or claim ownership after confirmation.</summary>
+	private JsonObject Attach(ChannelWriter<JsonObject> connection, JsonObject request, bool register)
 	{
 		// IDs are opaque; reject invisible or ambiguous IDs rather than silently changing them.
 		var id = request["session_id"]?.GetValue<string>();
 		var name = Names.Sanitise(request["session_name"]?.GetValue<string>() ?? "", 128);
 		if (string.IsNullOrWhiteSpace(id) || Names.Sanitise(id, 256) != id || name.Length == 0)
 			throw new AgentError("Invalid session_id or session_name");
+
+		// Registration alone cannot displace an owner.
+		if (register)
+		{
+			// Retain the connection only while the extension is running.
+			Notes.Register(connection, id, name);
+			return Status();
+		}
 
 		// A status read and any user confirmation occur before this compare-and-set.
 		if (!request.TryGetPropertyValue("expected_owner_session_id", out var expected))

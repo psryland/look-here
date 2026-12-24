@@ -190,6 +190,9 @@ internal static unsafe partial class User32
 	[LibraryImport("user32.dll")]
 	public static partial int UnregisterHotKey(nint hwnd, int id);
 
+	[LibraryImport("user32.dll")]
+	public static partial short GetKeyState(int key);
+
 	public const uint WS_POPUP = 0x80000000, WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_CAPTION = 0x00C00000, WS_SYSMENU = 0x00080000;
 	public const uint WS_TABSTOP = 0x00010000, WS_CLIPCHILDREN = 0x02000000, WS_BORDER = 0x00800000;
 	public const uint WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
@@ -197,6 +200,7 @@ internal static unsafe partial class User32
 
 	public const uint ES_AUTOHSCROLL = 0x80, ES_READONLY = 0x800, ES_CENTER = 0x1, ES_UPPERCASE = 0x8;
 	public const uint BS_PUSHBUTTON = 0x0, BS_DEFPUSHBUTTON = 0x1, SS_LEFT = 0x0, SS_NOPREFIX = 0x80;
+	public const uint BS_CHECKBOX = 2, BM_SETCHECK = 0x00F1;
 
 	public const uint WM_DESTROY = 0x0002, WM_ACTIVATE = 0x0006, WM_CLOSE = 0x0010, WM_SETCURSOR = 0x0020, WM_SETFONT = 0x0030;
 	public const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
@@ -335,6 +339,10 @@ internal static unsafe partial class User32
 
 	[LibraryImport("user32.dll")]
 	[return: MarshalAs(UnmanagedType.Bool)]
+	public static partial bool AdjustWindowRectExForDpi(ref RECT rect, uint style, [MarshalAs(UnmanagedType.Bool)] bool menu, uint ex_style, uint dpi);
+
+	[LibraryImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
 	public static partial bool ClientToScreen(nint hwnd, ref POINT pt);
 
 	[LibraryImport("user32.dll")]
@@ -402,6 +410,9 @@ internal static unsafe partial class User32
 
 	[LibraryImport("user32.dll")]
 	public static partial nint LoadCursorW(nint instance, nint name);
+
+	[LibraryImport("user32.dll", SetLastError = true)]
+	public static partial nint LoadIconW(nint instance, nint name);
 
 	[LibraryImport("user32.dll")]
 	public static partial nint SetCursor(nint cursor);

@@ -285,15 +285,15 @@ internal sealed unsafe partial class NoteWindow : NativeWindow
 			return;
 
 		// Use message-time modifier state, not the state at some later dispatch.
-		var control = GetKeyState(VK_CONTROL) < 0;
+		var control = User32.GetKeyState(VK_CONTROL) < 0;
 		if (control && key == User32.VK_RETURN)
-			Send(GetKeyState(VK_SHIFT) < 0);
-		else if (control && (key == 'Y' || key == 'Z' && GetKeyState(VK_SHIFT) < 0))
+			Send(User32.GetKeyState(VK_SHIFT) < 0);
+		else if (control && (key == 'Y' || key == 'Z' && User32.GetKeyState(VK_SHIFT) < 0))
 			Redo();
 		else if (control && key == 'Z')
 			Undo();
-		else if (key is >= '0' and <= '5')
-			m_tool = key - '0';
+		else if (key is >= '1' and <= '6')
+			m_tool = key - '1';
 		else if (key == VK_TAB)
 		{
 			// The pointer no longer targets the same button.
@@ -329,7 +329,7 @@ internal sealed unsafe partial class NoteWindow : NativeWindow
 		}
 		m_confirm_cancel = false;
 		if (m_hover == SendButton)
-			Send(GetKeyState(VK_SHIFT) < 0);
+			Send(User32.GetKeyState(VK_SHIFT) < 0);
 		else if (m_hover == UndoButton)
 			Undo();
 		else if (m_hover == RedoButton)
@@ -345,7 +345,7 @@ internal sealed unsafe partial class NoteWindow : NativeWindow
 		{
 			// A freehand highlight is still a highlight, not a pen annotation.
 			var type = s_tools[m_tool];
-			m_drag = new Mark(type, point, type == "pen" || type == "highlight" && GetKeyState(VK_SHIFT) < 0);
+			m_drag = new Mark(type, point, type == "pen" || type == "highlight" && User32.GetKeyState(VK_SHIFT) < 0);
 			SetCapture(Handle);
 		}
 		Refresh();
@@ -458,7 +458,7 @@ internal sealed unsafe partial class NoteWindow : NativeWindow
 			User32.InvalidateRect(parent, null, false);
 
 		// The parent can destroy this child synchronously, so no child access follows the send.
-		if (msg == User32.WM_KEYDOWN && (key == User32.VK_ESCAPE || key == User32.VK_RETURN && GetKeyState(VK_CONTROL) < 0))
+		if (msg == User32.WM_KEYDOWN && (key == User32.VK_ESCAPE || key == User32.VK_RETURN && User32.GetKeyState(VK_CONTROL) < 0))
 			return User32.SendMessageW(parent, msg, key, data);
 
 		// TranslateMessage may already have queued the character belonging to the shortcut.
@@ -613,9 +613,6 @@ internal sealed unsafe partial class NoteWindow : NativeWindow
 		if (Handle != 0)
 			User32.InvalidateRect(Handle, null, false);
 	}
-
-	[LibraryImport("user32.dll")]
-	private static partial short GetKeyState(int key);
 
 	[LibraryImport("user32.dll")]
 	private static partial nint SetCapture(nint hwnd);

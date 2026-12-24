@@ -18,27 +18,32 @@ Website and download: https://look-here.rylogic.co.nz
    - your clicks don't reach your own apps;
    - release the key or press Esc to stop.
 
-Remote pointers appear on the monitor (or window) you choose under **What I'm sharing** in the tray menu. It should match what you share in the call.
+The session window stays open when you switch apps. Drag its title bar to move it. **×** or **Esc** hides it in the tray; click the tray icon to bring it back. Use **Quit** to exit.
+
+Right-click the tray icon and choose **Settings…**. Remote pointers appear on the monitor (or window) you choose under **What I'm sharing**. It should match what you share in the call.
 The pointer you send is mapped onto the meeting window under your cursor, or onto a frame you draw with **Pointing frames**, so it lands in the same place on the other screen.
 
 Optional: **Open join links with this app** registers `lookhere://` links for your user, so a shared join link opens the app directly.
 
-**Start with Windows** in the tray menu is off by default. Enable it to start this copy in the tray at sign-in without opening the popup.
+**Start with Windows** in Settings is off by default. Enable it to start this copy in the tray at sign-in without opening the session window.
 It applies only to your Windows account and does not enable Copilot notes. Turn it off before deleting the executable or re-enable it after moving it.
 
 Updates: the app checks for a new release at startup and daily, and shows a notification when there is one. **Update to version X** (or **Check for updates…**)
 in the tray menu downloads it, checks it is signed by Rylogic Limited, replaces the exe in place and restarts the app.
-The tray menu also shows the installed version and has a **Download latest release…** link to GitHub for manual downloads.
+The tray menu shows the installed version. **Settings → Download latest release…** opens GitHub for manual downloads.
 
 ## Desktop notes for Copilot
 
 Desktop notes require a separate Copilot extension that is not included in the public download. Remote pointing and the pointing MCP server work without it.
 If you have the extension, use the default profile.
-Install the executable as `%LOCALAPPDATA%\LookHere\LookHere.exe`, enable Look Here in one Copilot desktop session, then check the recipient in the tray menu.
+Install the executable as `%LOCALAPPDATA%\LookHere\LookHere.exe`. Right-click the tray icon and choose **Receiving AI Session** to select a running Copilot session.
+The check mark shows the current recipient. Choose **None** to stop. Only sessions running the picker-aware extension appear; after a tray restart allow up to a minute for them to reconnect.
 No remote room or pointing MCP setup is required.
 
-Press **Pause** (alternatives in the tray menu) to freeze the monitor containing the foreground window. Hover over an icon for its name and shortcut.
-Use **Select (0)** to drag a mark, a comment box or its anchor independently. Choose Comment, Highlight, Arrow, Pen or Rectangle with **1–5**.
+Press **Pause** to freeze the monitor containing the foreground window. Hover over an icon for its name and shortcut.
+To change the default, click **Settings → Copilot notes → Choose hotkey** and press a key, optionally with Ctrl, Alt or Shift.
+Press **Esc**, click the button again or switch away to cancel. The shortcut is system-wide. If Windows rejects it, the previous shortcut stays active.
+Use **Select (1)** to drag a mark, a comment box or its anchor independently. Choose Comment, Highlight, Arrow, Pen or Rectangle with **2–6**.
 Drag any comment edge or corner to resize it. Switch out of Select to edit comment text.
 Use the Undo and Redo icons or **Ctrl+Z** and **Ctrl+Y** (**Ctrl+Shift+Z** also redoes) outside text editing.
 **Esc** leaves text editing or cancels. The **×** after Send cancels without submitting; confirm cancellation when prompted.
@@ -46,7 +51,7 @@ Use the Undo and Redo icons or **Ctrl+Z** and **Ctrl+Y** (**Ctrl+Shift+Z** also 
 
 The app saves the full screen locally only on submission. Copilot receives typed text and coordinates separately from an optional clean,
 scaled crop. It can request further crops during that attachment. Check for private material before submitting. Copilot's own data policies
-apply to sent content. The pointer relay and peers never receive notes. To clear local history use **Delete saved notes now** in the tray.
+apply to sent content. The pointer relay and peers never receive notes. To clear local history use **Delete saved notes now** in Settings.
 
 ## AI agents
 
