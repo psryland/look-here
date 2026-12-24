@@ -7,8 +7,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'src/OneBlindMouse.Core/**'
-      - 'src/OneBlindMouse.Relay/**'
+      - 'src/LookHere.Core/**'
+      - 'src/LookHere.Relay/**'
       - 'Directory.Build.props'
       - '.dockerignore'
       - '.github/workflows/relay-image.yml'
@@ -43,7 +43,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: src/OneBlindMouse.Relay/Dockerfile
+          file: src/LookHere.Relay/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

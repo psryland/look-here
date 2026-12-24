@@ -1,4 +1,4 @@
-// One-Blind-Mouse — Azure infrastructure.
+// Look Here — Azure infrastructure.
 //
 // Deploys:
 //   - Log Analytics workspace for container logs

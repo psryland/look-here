@@ -12,5 +12,5 @@ infra
 mouse-receiver
 tests
 web
-src/OneBlindMouse.Windows
+src/LookHere.Windows
 *.md

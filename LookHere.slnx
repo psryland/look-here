@@ -1,0 +1,10 @@
+<Solution>
+	<Folder Name="/src/">
+		<Project Path="src/LookHere.Core/LookHere.Core.csproj" />
+		<Project Path="src/LookHere.Relay/LookHere.Relay.csproj" />
+		<Project Path="src/LookHere.Windows/LookHere.Windows.csproj" />
+	</Folder>
+	<Folder Name="/tests/">
+		<Project Path="tests/LookHere.Tests/LookHere.Tests.csproj" />
+	</Folder>
+</Solution>

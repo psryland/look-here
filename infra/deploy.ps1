@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# One-Blind-Mouse — infrastructure and relay deployment.
+# Look Here — infrastructure and relay deployment.
 #
 # Prerequisites:
 #   - Azure CLI, logged in (az login) with access to the target subscription
@@ -7,7 +7,7 @@
 #
 # Usage:
 #   ./infra/deploy.ps1 -Subscription <name or id> -ResourceGroup rg-one-blind-mouse
-#   ./infra/deploy.ps1 -Subscription <name or id> -ResourceGroup rg-one-blind-mouse -Location australiaeast -NamePrefix obm -CustomDomain one-blind-mouse.rylogic.co.nz -RelayTag latest
+#   ./infra/deploy.ps1 -Subscription <name or id> -ResourceGroup rg-one-blind-mouse -Location australiaeast -NamePrefix obm -CustomDomain look-here.rylogic.co.nz -RelayTag latest
 #
 # Steps:
 #   1. Create the resource group
@@ -85,7 +85,7 @@ function Resolve-RelayImage
 }
 
 # 1. Resource group
-Write-Host "`n=== One-Blind-Mouse deployment ===" -ForegroundColor Cyan
+Write-Host "`n=== Look Here deployment ===" -ForegroundColor Cyan
 Write-Host "Creating resource group '$ResourceGroup' in $Location..." -ForegroundColor Yellow
 Invoke-Az group create --name $ResourceGroup --location $Location --output none | Out-Null
 

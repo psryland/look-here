@@ -61,8 +61,8 @@ document.addEventListener("DOMContentLoaded", () =>
 	// Display the grouped form, and link to the app with the compact form. The user clicks the link; the page never redirects.
 	const display = `${code.slice(0, 4)}-${code.slice(4)}`;
 	document.getElementById("code").textContent = display;
-	document.getElementById("open").href = `obm://join/${code}`;
-	document.title = `Join ${display} — One-Blind-Mouse`;
+	document.getElementById("open").href = `lookhere://join/${code}`;
+	document.title = `Join ${display} — Look Here`;
 
 	// Copy the grouped code, reporting the result in a polite live region
 	const status = document.getElementById("copy-status");

@@ -1,4 +1,4 @@
-# One-Blind-Mouse — Design
+# Look Here — Design
 
 > A portable Windows tray app that lets people, and AI agents, show a named, coloured pointer on someone else's screen.
 > It is a communication aid for screen-share calls. It is **not** remote control: pointers never click, type or take focus on the receiving machine.
@@ -10,14 +10,14 @@
 | One portable exe: no installer, no admin rights, no sign-in | Remote control or input injection |
 | The user experience is **run it → share a code → see the pointer** | Screen sharing (people keep using Teams, Zoom, Meet, …) |
 | Peers are symmetric: every instance can send and receive pointers | Accounts, contact lists or discovery |
-| Works across the internet, behind NAT, proxies and firewalls | Sending screen content or files |
+| Works across the internet, behind NAT, proxies and firewalls | Sending screen content or files to remote room members |
 | Secure by default: a code is needed to join, and the owner can remove anyone | Guaranteed delivery of every pointer sample |
 | AI agents can point, locally (MCP / named pipe) or remotely (joining with a code) | |
 
 ## 2. User experience
 
 ### 2.1 Starting and joining
-1. The user runs `OneBlindMouse.exe`. A tray icon appears and a small popup shows **this instance's code**, e.g. `K7QM-4PZX`, with **Copy** and **Copy link** buttons.
+1. The user runs `LookHere.exe`. A tray icon appears and a small popup shows **this instance's code**, e.g. `K7QM-4PZX`, with **Copy** and **Copy link** buttons.
 2. The user pastes the code (or link) into the call chat. The other person runs the app, pastes it into **Join someone** and presses Enter.
    When the popup opens it pre-fills the join box if the clipboard holds a code or link, so joining is usually one click.
 3. Everyone sees a notification ("Alice joined"). Joins are accepted automatically; the owner can remove people from the tray menu.
@@ -25,7 +25,7 @@
 Every instance always has its own room and code, so it doesn't matter who shares first. Joining someone else's code moves you into their session; **Leave** returns you to your own.
 
 ### 2.2 Pointing (sending)
-- **Hold Right Ctrl** (configurable: Right Ctrl, Right Shift, Scroll Lock, Pause) to point. While held:
+- **Hold Right Ctrl** (configurable: Right Ctrl, Right Shift, Scroll Lock) to point. While held:
   - the cursor is confined to the **frame** under it (see §5), and its position is sent as a fraction of that frame;
   - local clicks and the wheel are swallowed so nothing local is clicked by accident;
   - left click = ripple, left drag = laser trail, right click = pulse, wheel = pointer size.
@@ -39,36 +39,39 @@ Every instance always has its own room and code, so it doesn't matter who shares
 - **Show pointers in my screen share** (default on) controls whether overlay windows appear in screen captures. Turning it off uses `WDA_EXCLUDEFROMCAPTURE`.
 
 ### 2.4 Links
-`https://<site>/j/K7QM4PZX` opens a landing page that tries `obm://join/K7QM4PZX` and otherwise offers the download and shows the code to paste.
-The `obm://` handler is written to `HKCU\Software\Classes\obm` only when the user opts in from the tray menu ("Open join links with this app"), so the app stays install-free by default.
+`https://<site>/j/K7QM4PZX` opens a landing page that tries `lookhere://join/K7QM4PZX` and otherwise offers the download and shows the code to paste.
+The `lookhere://` handler is written to `HKCU\Software\Classes\lookhere` only when the user opts in from the tray menu ("Open join links with this app"), so the app stays install-free by default.
 A registered handler is re-pointed at the current exe at startup, because a portable exe can move.
+
+The default profile also offers **Start with Windows**. Only an explicit tray menu action changes the current user's `Run` value named `LookHere`.
+It launches the quoted executable with `--startup`, suppressing the initial popup and leaving an existing instance alone. Moving the app requires opting in at the new path.
 
 ## 3. Architecture
 
 ```mermaid
 flowchart LR
     subgraph PC_A[Alice's PC]
-        A[OneBlindMouse.exe] -- named pipe --> AG1[Local AI agent via MCP]
+        A[LookHere.exe] -- named pipe --> AG1[Local AI agent via MCP]
     end
     subgraph Azure
         R[Relay<br/>ASP.NET Core on Container Apps]
         W[Landing page<br/>Static Web App]
     end
     subgraph PC_B[Bob's PC]
-        B[OneBlindMouse.exe]
+        B[LookHere.exe]
     end
     A <-- WSS /v1 --> R
     B <-- WSS /v1 --> R
-    AG2[Remote AI agent<br/>OneBlindMouse.exe mcp --join CODE] <-- WSS /v1 --> R
-    W -. obm://join/CODE .-> B
+    AG2[Remote AI agent<br/>LookHere.exe mcp --join CODE] <-- WSS /v1 --> R
+    W -. lookhere://join/CODE .-> B
 ```
 
 | Path | Contents |
 |---|---|
-| `src/OneBlindMouse.Core` | Protocol messages, the 12-byte pointer frame, session codes, palette, name sanitising, pointer smoothing and `RelayClient` (the client state machine). No dependencies beyond .NET |
-| `src/OneBlindMouse.Relay` | The WebSocket relay: in-memory rooms, join checks, rate limits |
-| `src/OneBlindMouse.Windows` | The tray app (NativeAOT, Win32 P/Invoke, GDI+). Also the MCP server (`mcp` sub-command) |
-| `tests/OneBlindMouse.Tests` | Unit tests and end-to-end relay/client tests against an in-process relay |
+| `src/LookHere.Core` | Protocol messages, the 12-byte pointer frame, session codes, palette, name sanitising, pointer smoothing and `RelayClient` (the client state machine). No dependencies beyond .NET |
+| `src/LookHere.Relay` | The WebSocket relay: in-memory rooms, join checks, rate limits |
+| `src/LookHere.Windows` | The tray app (NativeAOT, Win32 P/Invoke, GDI+). Also the MCP server (`mcp` sub-command) |
+| `tests/LookHere.Tests` | Unit tests and end-to-end relay/client tests against an in-process relay |
 | `infra/` | Bicep for the Azure resources, and `deploy.ps1` |
 | `web/` | Static landing and join pages |
 
@@ -84,7 +87,7 @@ The relay URL is compiled into the app; users never see or configure it. Pointer
 ```
 K7QM-4PZX  =  room (3 chars, 15 bits)  +  secret (5 chars, 25 bits)
 ```
-- Crockford base32 (`0-9 A-Z` without `I L O U`), so codes are easy to read aloud. Input ignores case, spaces and hyphens, and also accepts `/j/CODE` URLs and `obm://join/CODE`.
+- Crockford base32 (`0-9 A-Z` without `I L O U`), so codes are easy to read aloud. Input ignores case, spaces and hyphens, and also accepts `/j/CODE` URLs and `lookhere://join/CODE`.
 - The **client** generates both parts with `RandomNumberGenerator`. It creates its room by sending the room id and `verifier = HMAC-SHA256(key: secret, msg: room)`.
   Joiners send the same verifier, so the relay checks codes without storing the secret.
 - **Guessing is online only and rate limited.** After 5 wrong codes a room locks and the owner's client immediately rekeys (new secret, same members). Failures are also limited per IP (20 per 10 minutes).
@@ -199,21 +202,21 @@ messages, and carries samples whenever there is no direct path. Each pair of mem
   download latest release… (GitHub), quit.
 - **Session popup**, centred on the primary monitor: code, copy buttons, join box, member list, name, leave, new code, a usage hint and a "Minimise to tray" button. Clicking elsewhere or pressing Esc also hides it; the app keeps running in the tray.
 - **Single instance** per user, logon session and profile (named mutex). A second launch forwards its join code (or "activate") to the running instance over the local pipe and exits.
-- **Settings** (`%APPDATA%\OneBlindMouse\settings.json`): name, colour preference, hold key, shared monitor, pointer size, show in capture. Crash logs go to the same directory.
+- **Settings** (`%APPDATA%\LookHere\settings.json`): name, colour preference, hold key, shared monitor, pointer size, show in capture. Crash logs go to the same directory.
 - **Updates.** The app reads the GitHub `releases/latest` API at startup and every 24 hours. A newer `vMAJOR.MINOR.PATCH` tag is announced once per version
   with a tray notification, and the menu then offers "Update to version X…". Updating asks first when others are connected (the restart leaves the session).
-  The release's `OneBlindMouse.exe` is downloaded next to the running exe; only addresses under the repository's release download path are accepted.
+  The release's `LookHere.exe` is downloaded next to the running exe; only addresses under the repository's release download path are accepted.
   The download must pass `WinVerifyTrust` (Authenticode, timestamped) and its signer must be "Rylogic Limited"; otherwise it is deleted.
-  The running exe is then renamed to `OneBlindMouse.exe.<pid>.old` (Windows allows renaming a running exe), the download takes its name, and the app quits
+  The running exe is then renamed to `LookHere.exe.<pid>.old` (Windows allows renaming a running exe), the download takes its name, and the app quits
   and restarts with its profile and title tag once the single-instance lock is free. Old copies are deleted at the next start; MCP server processes still
   running from them keep the old version until they restart. If anything fails, the current exe is kept and the release page is offered instead.
 - **Testing options.** `--profile NAME` isolates settings, mutex and pipe so several instances run side by side; `--title-tag TEXT` prefixes window titles.
-  Debug builds accept `OBM_RELAY_URL` and `OBM_WEB_URL` environment overrides; release builds ignore them.
+  Debug builds accept `LH_RELAY_URL` and `LH_WEB_URL` environment overrides; release builds ignore them.
 
 ## 7. AI agents
 
 ### 7.1 Local agents (same PC)
-`OneBlindMouse.exe mcp` is an MCP server over stdio (newline-delimited JSON-RPC). It starts the tray app if needed and forwards tool calls to it over the named pipe.
+`LookHere.exe mcp` is an MCP server over stdio (newline-delimited JSON-RPC). It starts the tray app if needed and forwards tool calls to it over the named pipe.
 
 | Tool | Purpose |
 |---|---|
@@ -232,27 +235,42 @@ the user's cursor when it is hidden, with an eased motion and a trail, so the us
 
 Example MCP configuration (`~\.copilot\mcp-config.json` for Copilot CLI):
 ```json
-{ "mcpServers": { "one-blind-mouse": { "type": "local", "command": "C:\\Users\\<user>\\AppData\\Local\\OneBlindMouse\\OneBlindMouse.exe", "args": ["mcp"], "tools": ["*"] } } }
+{ "mcpServers": { "look-here": { "type": "local", "command": "C:\\Users\\<user>\\AppData\\Local\\LookHere\\LookHere.exe", "args": ["mcp"], "tools": ["*"] } } }
 ```
 
 The MCP server's instructions describe the tools and the coordinate space (physical virtual-desktop pixels). Agent skills that decide when to point, and how
 to obtain and register the tool, are kept outside this repository.
 
-The pipe (`\\.\pipe\OneBlindMouse-<sid>-<session>[-profile]`) accepts JSON lines `{id, cmd, …}` and replies `{id, ok, result | error}`.
+The pipe (`\\.\pipe\LookHere-<sid>-<session>[-profile]`) accepts JSON lines `{id, cmd, …}` and replies `{id, ok, result | error}`.
 It is created with `CurrentUserOnly`, requests are capped at 64 KB and all arguments are validated (coordinates within the virtual screen, colours `#RRGGBB`, sanitised labels).
 
 ### 7.2 Remote agents
-`OneBlindMouse.exe mcp --join CODE [--name NAME]` joins a session as its own headless member, so an agent on another machine can point on the people's screens.
+`LookHere.exe mcp --join CODE [--name NAME]` joins a session as its own headless member, so an agent on another machine can point on the people's screens.
 Tools: `get_session` (members, what each shares and its aspect ratio), `point_at{x, y, duration?}` and `show_click{x, y}` with fractions 0–1 of the receivers' shared areas, and `clear`.
+
+### Local note submissions
+
+`LookHere.exe attach` connects one extension to the current-user API over stdio. `--running-only` never starts the tray.
+`look_here_status` reports the shortcut and destination. `look_here_attach` compares the observed owner ID again after any takeover
+confirmation. Only the current connection receives `submission` events or can request `look_here_crop` for those IDs. A disconnect
+remembers the session ID for reload, not crop rights. `look_here_detach` and the tray stop action forget the destination.
+
+Pause starts a focusable local editor, not a pointer sprite. The frozen monitor is never annotated on disk. `notes.json` records physical
+screen coordinates and window metadata; the extension converts points to the clean focus image's pixels when attached. For a closer view,
+specify a one-based mark or a physical screen rectangle and a scale up to 1. Sending without an image does not disable later crop requests.
+
+Storage is `%LOCALAPPDATA%\LookHere\submissions`. Cancel writes nothing. On startup, after submission and hourly, remove old submissions,
+then the oldest over budget, retaining the newest. Tray deletion also removes the newest. Defaults in `settings.json`: `note_days` 3,
+`note_megabytes` 500, `focus_long_edge` 1024, `focus_min_width` 400, `focus_min_height` 300, `note_key` 19 (Pause).
 
 ## 8. Security summary
 - Joining needs the full code; guessing is online only, rate limited per room and IP, and triggers an automatic rekey. Every join is announced, every pointer is named, and the owner can remove anyone.
 - Pointers can't click, type or take focus; overlays are click-through, no-activate windows.
-- No screen content leaves the machine. The relay sees names, target labels/aspects and pointer coordinates of relayed samples (TLS in transit); the relay is trusted.
+- Only the local note editor accepts typed input. Submitting may send screen crops to Copilot, never to the relay or peers. The relay sees names, target labels/aspects and pointer coordinates of relayed samples (TLS in transit); the relay is trusted.
 - Direct packets are encrypted and authenticated with keys the relay cannot derive (§4.6); unauthenticated datagrams are dropped silently. A room member can
   list arbitrary candidate addresses and so direct a small number of encrypted probes at them (at most 8 addresses, about 5 packets per second each, for 15 s).
 - All network input is validated on both sides. The relay URL is compiled in and can't be changed by a link or argument in release builds. Links only ever carry a code.
-- The local pipe is restricted to the current user; the `obm://` handler is opt-in and HKCU only.
+- The local pipe is restricted to the current user; the `lookhere://` handler is opt-in and HKCU only.
 - Updates only come from the compiled-in GitHub repository and are installed only with a valid Authenticode signature from Rylogic Limited (§6).
 
 ## 9. Future work
@@ -261,15 +279,15 @@ Tools: `get_session` (members, what each shares and its aspect ratio), `point_at
 - macOS and Linux clients (the Core library and protocol are platform-neutral), a browser sender, optional join approval.
 
 ## 10. Deployment (one-time)
-`./infra/deploy.ps1 -Subscription <name or id> -ResourceGroup rg-one-blind-mouse [-Location australiaeast] [-CustomDomain one-blind-mouse.rylogic.co.nz]` creates Log Analytics, a Container Apps environment and a Static Web App,
+`./infra/deploy.ps1 -Subscription <name or id> -ResourceGroup rg-one-blind-mouse [-Location australiaeast] [-CustomDomain look-here.rylogic.co.nz]` creates Log Analytics, a Container Apps environment and a Static Web App,
 deploys the relay from the public `ghcr.io/psryland/one-blind-mouse-relay:latest` image (pinned by digest; built by the `Relay image` GitHub workflow on changes to the relay or Core),
 uploads `web/`, and prints the relay URL and site address.
 With `-CustomDomain`, it also adds that domain to the Static Web App, which issues a free certificate. The domain needs a CNAME record pointing at the site's default
-host name (`<name>.azurestaticapps.net`) first. The live site is https://one-blind-mouse.rylogic.co.nz; links on the default host name keep working.
+host name (`<name>.azurestaticapps.net`) first. The live site is https://look-here.rylogic.co.nz; links on the default host name keep working.
 Compile those into `AppConfig` (`DefaultRelayUrl`, `DefaultWebUrl`) and the site's download link (`web/js/config.js`), then publish the app:
 
 ```powershell
-dotnet publish src/OneBlindMouse.Windows -c Release -r win-x64
+dotnet publish src/LookHere.Windows -c Release -r win-x64
 ```
 
 The relay keeps rooms in memory, so it runs at most one replica; restarting it drops sessions, and clients reconnect and recreate their rooms automatically.
